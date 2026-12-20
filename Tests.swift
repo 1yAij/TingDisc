@@ -40,7 +40,35 @@ import Foundation
         payload["releases"]=[original,release]
         let ambiguous=try parse()
         precondition(ambiguous==nil)
-        print("album, guest credit, mismatched sectors, ambiguous releases OK")
+        let ids=[UUID().uuidString,UUID().uuidString]
+        func edition(_ name:String,_ recordings:[String],front:Bool=false,artist:String="A")->Row {
+            var rows=songs
+            for (i,id) in recordings.enumerated(){rows[i]["recording"]=["id":id]}
+            var disc=medium
+            disc["tracks"]=rows
+            return ["id":UUID().uuidString,"title":name,"artist-credit":[["name":artist]],
+                    "media":[disc],"cover-art-archive":["front":front]]
+        }
+        let standard=edition("Sample",ids)
+        let deluxe=edition("Sample (Deluxe Edition)",ids,front:true)
+        for pair in [[standard,deluxe],[deluxe,standard]] {
+            payload["releases"]=pair
+            let combined=try parse()
+            precondition(combined?.matchedReleases==2)
+            precondition(combined?.title=="Sample" && combined?.release==(deluxe["id"] as? String))
+        }
+        for conflict in [edition("Other album",ids),edition("Sample (Live)",ids),
+                         edition("Sample",Array(ids.reversed())),edition("Sample (Deluxe Edition)",[ids[0]]),
+                         edition("Sample (Deluxe Edition)",[ids[0],UUID().uuidString]),
+                         edition("Sample (Deluxe Edition)",ids,artist:"Other artist")] {
+            payload["releases"]=[standard,conflict]
+            let result=try parse()
+            precondition(result==nil)
+        }
+        payload["releases"]=[original,deluxe]
+        let unverified=try parse()
+        precondition(unverified==nil)
+        print("album, guest credit, mismatched sectors, edition aliases, cover and conflict checks OK")
     }
     static func testLyrics(_ root:URL) throws {
         let k=LyricKey(disc:"demo",track:4,title:"One",artist:"T feat. B",album:"Two",seconds:180)
@@ -80,7 +108,49 @@ import Foundation
         print("Translation merge, original timing, offline read, manual priority OK")
         print("LRC offset, bilingual timestamps, metadata, ranking, offline cache, reverse seek OK")
     }
+    @MainActor static func testRetries() async throws {
+        typealias Failure=Catalog.HTTPFailure
+        precondition(Catalog.retryDelay(Failure(status:404,retryAfter:nil),attempt:0)==nil)
+        precondition(Catalog.retryDelay(Failure(status:429,retryAfter:"12"),attempt:0)==12)
+        precondition(Catalog.retryDelay(Failure(status:503,retryAfter:"180"),attempt:1)==nil)
+        precondition(Catalog.retryDelay(URLError(.serverCertificateUntrusted),attempt:0)==nil)
+        var attempts=0,delays=[Double]()
+        let data=try await Catalog.withRetries(wait:{delays.append($0)}) {
+            attempts+=1
+            if attempts==1{throw URLError(.timedOut)}
+            if attempts==2{throw Failure(status:503,retryAfter:nil)}
+            return Data([42])
+        }
+        precondition(attempts==3 && delays==[2,5] && data==Data([42]))
+        attempts=0
+        do {
+            _=try await Catalog.withRetries(wait:{_ in}) {
+                attempts+=1
+                throw URLError(.networkConnectionLost)
+            }
+            preconditionFailure("retry limit")
+        }catch{precondition(attempts==3)}
+        let cancelled=Task {
+            try await Catalog.withRetries(wait:{_ in
+                withUnsafeCurrentTask{$0?.cancel()}
+            }) {
+                attempts+=1
+                throw URLError(.timedOut)
+            }
+        }
+        do {
+            _=try await cancelled.value
+            preconditionFailure("cancellation ignored")
+        }catch is CancellationError{precondition(attempts==4)}
+        print("transient retries, Retry-After, terminal errors, attempt limit and cancellation OK")
+    }
     static func main() throws {
+        var finished=false
+        Task { @MainActor in
+            do {try await testRetries();finished=true}
+            catch {fatalError("retry tests failed: "+String(describing:error))}
+        }
+        wait{finished}
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
         defer {try? FileManager.default.removeItem(at:root)}

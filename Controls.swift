@@ -20,7 +20,11 @@ struct Details:View{
             Toggle("仅离线使用",isOn:Binding(get:{deck.offline},set:deck.setOffline)).toggleStyle(.switch)
             Text(deck.offline ? "只读取光盘和本机已缓存的曲名、封面与歌词。":"用唱片编号向 MusicBrainz 匹配曲目，向 Cover Art Archive 查询封面。用曲名和歌手向 LRCLIB 查询歌词。不上传音频。").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             if let a=deck.album,!deck.offline,let url=URL(string:"https://musicbrainz.org/release/"+a.release){
-                Link("查看 MusicBrainz 发行版本 ↗",destination:url)
+                if let count=a.matchedReleases,count>1 {
+                    Text("有 \(count) 个发行版本的曲目一致。封面来自参考版本，具体压片版本待确认。")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                Link("查看 MusicBrainz 参考版本 ↗",destination:url)
             }
             Divider()
             Text(deck.hardware.name.isEmpty ? "未检测到光驱":deck.hardware.name).font(.headline)

@@ -70,7 +70,13 @@ export BUILD="$(mktemp -d /private/tmp/TingDisc-build.XXXXXXXX)"
 
 默认开启在线匹配。对具有完整单会话音频目录的 CD，应用读取光盘 .TOC.plist，根据曲目起始扇区和导出区计算 [MusicBrainz Disc ID](https://musicbrainz.org/doc/Disc_ID_Calculation)，向 [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) 发送唱片编号。向 [Cover Art Archive](https://musicbrainz.org/doc/Cover_Art_Archive/API) 发送发行版编号获取封面，封面请求可能重定向到 Internet Archive。服务会收到网络请求所需的信息，如 IP 地址。不会发送本机文件路径和音频。
 
-新盘没有精确匹配、多个结果的专辑或主艺人不同、混合数据盘或网络不可用时，保留系统曲名或带编号的音轨名。没有封面也能播放。刷新按钮可重试。文字资料与封面存放于 ~/Library/Caches/local.tingdisc.player/Albums/，系统可清理缓存。「仅离线使用」停止新的在线查询，仍可使用已有缓存。不会改写原始 CD、Apple 音乐资料库或音乐文件。
+**同一张 CD 匹配多个版本时**，听碟会核对完整曲目表、主艺人和每轨的录音编号。若专辑名仅差括号内的 Deluxe、Special 或 Expanded 等版本后缀，只有所有录音编号齐全且顺序相同才会合并。应用优先选有正面封面的记录，显示「多版本 · 曲目一致」。在播放设置中可以查看参考版本。光盘目录无法单独确定压片版本或真伪。
+
+若录音编号冲突、主艺人不同或版本信息无法确认，听碟会保留已有缓存或系统曲名。混合数据盘可能无法匹配。没有封面也能播放。
+
+**网络暂时中断时**，专辑、封面和歌词请求各自最多自动重试两次，通常间隔 2 秒和 5 秒。切歌会取消上一首的歌词查询，换盘或切换到离线模式会取消相应查询。未收录的唱片和冲突记录不会反复查询。可以用顶部刷新按钮重新匹配专辑，或在歌词空白页点「重试在线匹配」。
+
+文字资料与封面存放于 ~/Library/Caches/local.tingdisc.player/Albums/，系统可清理缓存。「仅离线使用」停止新的在线查询，仍可使用已有缓存。不会改写原始 CD、Apple 音乐资料库或音乐文件。
 
 ## 播放与恢复
 

@@ -30,6 +30,12 @@ To keep the locally signed, unnotarized build, quit the app and move it from the
 | 双语 | Toggle Chinese translations |
 | 退盘 | Stop playback and request ejection |
 
+## Disc matching
+
+When several releases share a disc ID, TingDisc checks the artist and track order. It accepts differences such as a parenthesized “Deluxe Edition” only when every recording ID matches in sequence. It prefers a reference release with front artwork. **多版本 · 曲目一致** means multiple editions agree on the track list. This does not identify the exact pressing.
+
+Transient network failures trigger up to two retries per request, normally after 2 and 5 seconds. Changing tracks cancels pending lyric lookups. If a refresh fails, previously cached album information stays visible.
+
 ## What stays on your Mac
 
 TingDisc reads virtual AIFF tracks from the disc in natural order, without ripping or importing audio. It can hand tracks to NetEase Cloud Music, which manages its own playback and caching. If the drive disconnects unexpectedly, keep TingDisc open and reconnect the same identifiable disc within ten minutes to try resuming.

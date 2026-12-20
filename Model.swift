@@ -327,7 +327,7 @@ final class Deck:ObservableObject {
             if let data=try? Data(contentsOf:Catalog.path(k,"art")){setCover(data)}
         }
         if offline {lookup=album==nil ? "离线 · 暂无唱片信息":"离线 · 本机缓存";return}
-        if album != nil && cover != nil && !retry {lookup="MusicBrainz · 已匹配";return}
+        if let album,cover != nil,!retry {lookup=album.matchSummary;return}
         let delay=max(0,1.2-Date().timeIntervalSince(lastRequest))
         lastRequest=Date().addingTimeInterval(delay)
         lookup="正在匹配唱片…"
@@ -336,18 +336,35 @@ final class Deck:ObservableObject {
             do{
                 try await Task.sleep(nanoseconds:UInt64(delay*1e9))
                 var a=self.album
-                if a==nil || retry {a=try await Catalog.album(k)}
+                if a==nil || retry {
+                    a=try await Catalog.album(k){ [weak self] attempt in
+                        guard let self,token==self.lookupID,!Task.isCancelled else{return}
+                        self.lookup="唱片资料 · 正在重试 \(attempt)/2"
+                    }
+                }
                 guard token==self.lookupID,!Task.isCancelled else{return}
-                guard let a else{self.lookup="未找到唯一匹配，保留原曲名";return}
-                self.album=a;self.lookup="MusicBrainz · 已匹配";self.remote.update(self)
+                guard let a else{
+                    self.lookup=self.album==nil ? "未找到唯一匹配，保留原曲名":"未找到唯一匹配 · 保留缓存"
+                    return
+                }
+                self.album=a;self.lookup=a.matchSummary;self.remote.update(self)
                 if self.cover==nil || retry {
-                    let data=try await Catalog.artwork(k,album:a)
+                    let data=try await Catalog.artwork(k,album:a){ [weak self] attempt in
+                        guard let self,token==self.lookupID,!Task.isCancelled else{return}
+                        self.lookup="已匹配 · 封面重试 \(attempt)/2"
+                    }
                     guard token==self.lookupID,!Task.isCancelled else{return}
-                    self.setCover(data)
+                    self.setCover(data);self.lookup=a.matchSummary
                 }
             }catch{
                 guard token==self.lookupID,!Task.isCancelled else{return}
-                self.lookup=self.album==nil ? "未匹配 · 可点刷新重试":(self.cover==nil ? "已匹配 · 暂无封面":"使用本机缓存")
+                if self.album != nil {
+                    self.lookup=self.cover==nil ? "已匹配 · 暂无封面":"使用本机缓存"
+                } else if (error as? Catalog.HTTPFailure)?.status==404 {
+                    self.lookup="资料库暂无这张唱片"
+                } else {
+                    self.lookup="暂时无法获取唱片资料 · 可点刷新"
+                }
             }
         }
     }

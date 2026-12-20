@@ -186,6 +186,9 @@ struct LyricPane:View{
                     else{Image(systemName:"quote.bubble").font(.system(size:34,weight:.light)).foregroundStyle(amber)}
                     Text(words.state).font(.headline).multilineTextAlignment(.center)
                     if !words.loading{
+                        if !deck.offline,let key=deck.lyricKey,!key.artist.isEmpty {
+                            Button("重试在线匹配"){words.load(key,offline:false,retry:true)}
+                        }
                         Button("导入 LRC 歌词…"){deck.importLyrics(translation:false)}.disabled(deck.lyricKey==nil)
                     }
                 }.padding()

@@ -149,15 +149,21 @@ enum LyricsAPI {
         }
         return best ?? fallback
     }
-    static func lookup(_ key:LyricKey) async throws->Sheet?{
+    static func lookup(_ key:LyricKey,onRetry:Catalog.RetryNotice?=nil) async throws->Sheet?{
         guard let url=key.url() else{return nil}
-        let data=try await Catalog.fetch(url,limit:6000000)
+        let data=try await Catalog.fetch(url,limit:6000000,onRetry:onRetry)
         try Task.checkCancellation()
         let match=choose(data,key:key)
         if match?.timed==true{return match}
         if let second=key.url(broad:true) {
             try await Task.sleep(nanoseconds:1_000_000_000)
-            if let response=try? await Catalog.fetch(second,limit:6000000),let alt=choose(response,key:key){return alt}
+            do {
+                let response=try await Catalog.fetch(second,limit:6000000,onRetry:onRetry)
+                if let alt=choose(response,key:key){return alt}
+            } catch {
+                try Task.checkCancellation()
+                if match==nil{throw error}
+            }
         }
         return match
     }
@@ -272,7 +278,10 @@ final class Lyrics:ObservableObject {
         job=Task{ @MainActor [weak self] in
             do {
                 try await Task.sleep(nanoseconds:450_000_000)
-                let match=try await LyricsAPI.lookup(key)
+                let match=try await LyricsAPI.lookup(key){ [weak self] attempt in
+                    guard let self,self.serial==id,!Task.isCancelled else{return}
+                    self.state="正在重试歌词查询 \(attempt)/2"
+                }
                 guard let self,self.serial==id,!Task.isCancelled else{return}
                 self.loading=false
                 if let s=match {
