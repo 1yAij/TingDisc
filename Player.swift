@@ -220,6 +220,13 @@ struct Player:View {
                 Text(status)
                     .font(.caption).lineLimit(2).foregroundStyle(deck.message.isEmpty ? muted:amber).textSelection(.enabled)
                 Spacer()
+                if let choices=deck.editions,choices.options.count>1 || deck.pinnedRelease != nil {
+                    Button{deck.showEditions=true}label:{
+                        Label("选择版本 · \(choices.options.count)",systemImage:"square.stack").fixedSize()
+                    }.popover(isPresented:$deck.showEditions,arrowEdge:.bottom){
+                        EditionPicker(deck:deck,choices:choices)
+                    }
+                }
                 Picker("插盘时",selection:Binding(get:{deck.mode},set:{deck.setMode($0)})){
                     ForEach(ListenMode.allCases,id:\.self){m in Text(m.label).tag(m)}
                 }.fixedSize().disabled(!deck.installed)

@@ -107,6 +107,10 @@ final class Deck:ObservableObject {
     @Published var info=false
     @Published var offline=UserDefaults.standard.bool(forKey:"offline")
     @Published var album:Album?
+    @Published var editions:Editions?
+    @Published var pinnedRelease:String?
+    @Published var showEditions=false
+    var editionPreferences=UserDefaults.standard
     @Published var cover:NSImage?
     @Published var tintColor=NSColor.systemIndigo
     @Published var lookup=""
@@ -258,6 +262,7 @@ final class Deck:ObservableObject {
             if disc != nil {autoplayUntil = .distantPast}
             stop()
             request?.cancel();lookupID+=1;key=nil;album=nil;cover=nil;lookup=""
+            editions=nil;pinnedRelease=nil;showEditions=false;remote.image=nil
             tintColor = .systemIndigo;history=[];upcoming=[];autoConsumed=false
             pendingResume=false;refreshHardware()
             disc=next; current=0; songs=[]; message=""
@@ -288,9 +293,13 @@ final class Deck:ObservableObject {
                 switch result {
                 case .success(let list):
                     self.songs=list
+                    if self.key?.id != discKey?.id {
+                        self.editions=nil;self.pinnedRelease=nil;self.showEditions=false
+                        self.album=nil;self.cover=nil;self.remote.image=nil;self.tintColor = .systemIndigo
+                    }
                     self.key=discKey
                     self.pendingResume=self.canResume
-                    self.lookupAlbum()
+                    self.lookupAlbum(retry:force)
                     self.message=list.isEmpty ? "未找到 AIFF 音轨，请稍后刷新。":""
                     if self.current>=list.count {self.current=0}
                     if !list.isEmpty && self.acceptHandoff(){return}
@@ -318,48 +327,84 @@ final class Deck:ObservableObject {
         cover=image;tintColor=image.albumColor
         remote.image=nil;remote.update(self)
     }
-    func lookupAlbum(retry:Bool=false){
+    // Selecting a release changes only metadata. Keep the audio engine and playhead running.
+    func chooseRelease(_ release:String?,discID:String) {
+        guard let k=key,k.id==discID,let choices=editions,
+              release==nil || choices.selected(release) != nil else{return}
+        editionPreferences.set(release,forKey:"release."+discID)
+        showEditions=false
+        lookupAlbum()
+    }
+    private func presentAlbum(_ value:Album?,for k:DiscKey) {
+        if album?.release != value?.release {
+            cover=nil;tintColor = .systemIndigo;remote.image=nil
+        }
+        album=value
+        if let value,cover==nil,let art=Catalog.cachedArt(k,value){setCover(art)}
+        remote.update(self)
+    }
+    var editionStatus:String {
+        if pinnedRelease != nil {
+            return album==nil ? "上次选择不可用 · 请重新选择" : "已记住版本"
+        }
+        if let album{return album.matchSummary}
+        return editions==nil ? "暂无唱片信息" : "版本有差异 · 请选择"
+    }
+    func lookupAlbum(retry:Bool=false) {
         request?.cancel();lookupID+=1
         guard let k=key else{lookup=songs.isEmpty ? "":"无可匹配的曲目表";return}
         let token=lookupID
-        if let saved=Catalog.cached(k){
-            album=saved
-            if let data=try? Data(contentsOf:Catalog.path(k,"art")){setCover(data)}
+        pinnedRelease=editionPreferences.string(forKey:"release."+k.id)
+        if editions==nil {editions=Catalog.cachedEditions(k)}
+        if let choices=editions {
+            presentAlbum(choices.selected(pinnedRelease),for:k)
+        } else if let saved=Catalog.cached(k),pinnedRelease==nil || pinnedRelease==saved.release {
+            presentAlbum(saved,for:k)
         }
-        if offline {lookup=album==nil ? "离线 · 暂无唱片信息":"离线 · 本机缓存";return}
-        if let album,cover != nil,!retry {lookup=album.matchSummary;return}
-        let delay=max(0,1.2-Date().timeIntervalSince(lastRequest))
-        lastRequest=Date().addingTimeInterval(delay)
-        lookup="正在匹配唱片…"
+        if offline {lookup="离线 · "+editionStatus;return}
+        let query=editions==nil || retry
+        if !query && (album==nil || cover != nil){lookup=editionStatus;return}
+        let delay=query ? max(0,1.2-Date().timeIntervalSince(lastRequest)) : 0
+        if query {lastRequest=Date().addingTimeInterval(delay)}
+        lookup=query ? "正在匹配唱片…" : editionStatus
         request=Task { @MainActor [weak self] in
             guard let self else{return}
             do{
-                try await Task.sleep(nanoseconds:UInt64(delay*1e9))
-                var a=self.album
-                if a==nil || retry {
-                    a=try await Catalog.album(k){ [weak self] attempt in
+                if query {
+                    try await Task.sleep(nanoseconds:UInt64(delay*1e9))
+                    let result=try await Catalog.editions(k){ [weak self] attempt in
                         guard let self,token==self.lookupID,!Task.isCancelled else{return}
                         self.lookup="唱片资料 · 正在重试 \(attempt)/2"
                     }
+                    guard token==self.lookupID,!Task.isCancelled else{return}
+                    guard let result,result.valid(for:k) else{
+                        self.lookup=self.album==nil ? "没有可选的精确匹配" : "未找到新版本 · 保留缓存"
+                        return
+                    }
+                    var choices=result
+                    // A refresh must not silently discard a previously chosen release.
+                    if let pin=self.pinnedRelease,result.selected(pin)==nil,
+                       let previous=self.editions?.selected(pin) {
+                        choices=Editions(options:result.options+[previous],automatic:result.automatic)
+                    }
+                    self.editions=choices
+                    Catalog.save(try JSONEncoder().encode(choices),to:Catalog.path(k,"editions"))
+                    self.presentAlbum(choices.selected(self.pinnedRelease),for:k)
+                }
+                self.lookup=self.editionStatus
+                guard let a=self.album,self.cover==nil || retry else{return}
+                let data=try await Catalog.artwork(k,album:a){ [weak self] attempt in
+                    guard let self,token==self.lookupID,!Task.isCancelled else{return}
+                    self.lookup="已匹配 · 封面重试 \(attempt)/2"
                 }
                 guard token==self.lookupID,!Task.isCancelled else{return}
-                guard let a else{
-                    self.lookup=self.album==nil ? "未找到唯一匹配，保留原曲名":"未找到唯一匹配 · 保留缓存"
-                    return
-                }
-                self.album=a;self.lookup=a.matchSummary;self.remote.update(self)
-                if self.cover==nil || retry {
-                    let data=try await Catalog.artwork(k,album:a){ [weak self] attempt in
-                        guard let self,token==self.lookupID,!Task.isCancelled else{return}
-                        self.lookup="已匹配 · 封面重试 \(attempt)/2"
-                    }
-                    guard token==self.lookupID,!Task.isCancelled else{return}
-                    self.setCover(data);self.lookup=a.matchSummary
-                }
+                self.setCover(data);self.lookup=self.editionStatus
             }catch{
                 guard token==self.lookupID,!Task.isCancelled else{return}
                 if self.album != nil {
                     self.lookup=self.cover==nil ? "已匹配 · 暂无封面":"使用本机缓存"
+                } else if self.editions != nil {
+                    self.lookup=self.editionStatus
                 } else if (error as? Catalog.HTTPFailure)?.status==404 {
                     self.lookup="资料库暂无这张唱片"
                 } else {

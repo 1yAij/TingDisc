@@ -32,7 +32,11 @@ To keep the locally signed, unnotarized build, quit the app and move it from the
 
 ## Disc matching
 
-When several releases share a disc ID, TingDisc checks the artist and track order. It accepts differences such as a parenthesized “Deluxe Edition” only when every recording ID matches in sequence. It prefers a reference release with front artwork. **多版本 · 曲目一致** means multiple editions agree on the track list. This does not identify the exact pressing.
+When several releases share a disc ID, TingDisc checks the artist and track order. Different titles within one release group and recognized edition suffixes require a complete match of recording IDs in sequence. TingDisc prefers official releases and front artwork. If metadata conflicts, it keeps the original track names until you choose.
+
+Click **选择版本** at the bottom of the main window to compare barcodes, countries, dates and edition notes. Hover over a release to preview its tracks. Selection updates the metadata without interrupting playback. Choose **自动选择** to clear a manual choice. Offline mode uses cached options and artwork only.
+
+Manual choices are stored locally by MusicBrainz Disc ID. Identical disc layouts share a choice and cannot establish an exact pressing or authenticity.
 
 Transient network failures trigger up to two retries per request, normally after 2 and 5 seconds. Changing tracks cancels pending lyric lookups. If a refresh fails, previously cached album information stays visible.
 

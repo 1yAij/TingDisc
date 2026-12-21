@@ -94,3 +94,60 @@ struct BarControls:View{
         Button("退出听碟"){NSApplication.shared.terminate(nil)}
     }
 }
+
+struct EditionPicker:View {
+    @ObservedObject var deck:Deck
+    let choices:Editions
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:12){
+            HStack {
+                Text("选择版本").font(.title3.bold())
+                Spacer()
+                Text("MusicBrainz · \(choices.options.count) 个版本").font(.caption).foregroundStyle(.secondary)
+            }
+            Text("按光盘记住选择，切换版本不会中断播放。")
+                .font(.callout).foregroundStyle(.secondary)
+            if let first=choices.options.first {
+                Button{deck.chooseRelease(nil,discID:first.id)} label:{
+                    HStack(spacing:10){
+                        Image(systemName:"sparkles").foregroundStyle(amber)
+                        VStack(alignment:.leading,spacing:3){
+                            Text("自动选择").fontWeight(.semibold)
+                            Text(choices.automatic?.title ?? "版本有差异，保留原曲名，等待手动选择")
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer()
+                        if deck.pinnedRelease==nil {Image(systemName:"checkmark").foregroundStyle(amber)}
+                    }.padding(10).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
+                }.buttonStyle(.plain)
+            }
+            Divider()
+            ScrollView {
+                VStack(spacing:6){
+                    ForEach(choices.options,id:\.release){ option in
+                        row(option)
+                    }
+                }.padding(.trailing,6)
+            }.frame(maxHeight:326)
+        }.padding(18).frame(width:420).preferredColorScheme(.dark)
+    }
+    private func row(_ option:Album)->some View {
+        let selected=deck.pinnedRelease==option.release
+        let titles=option.tracks.map(\.title)
+        return Button{deck.chooseRelease(option.release,discID:option.id)} label:{
+            HStack(alignment:.top,spacing:10){
+                Image(systemName:selected ? "checkmark.circle.fill":"circle")
+                    .foregroundStyle(selected ? amber:muted).padding(.top,2)
+                VStack(alignment:.leading,spacing:4){
+                    Text(option.title).fontWeight(.semibold).lineLimit(2)
+                    Text(option.artist).lineLimit(1)
+                    Text(option.details.isEmpty ? "ID · "+String(option.release.prefix(8)):option.details)
+                        .font(.caption).monospacedDigit().foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                    Text(titles.prefix(3).joined(separator:" · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength:0)
+            }.padding(10).background(selected ? amber.opacity(0.12):Color.white.opacity(0.05),in:RoundedRectangle(cornerRadius:9))
+        }.buttonStyle(.plain).help(titles.joined(separator:"\n")+"\nMusicBrainz · "+option.release)
+    }
+}

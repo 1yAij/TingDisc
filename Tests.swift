@@ -17,7 +17,7 @@ import Foundation
         for ch in 0..<2 {buf.floatChannelData![ch].update(repeating:0,count:44100)}
         try out.write(from:buf)
     }
-    static func testAlbum(_ k:DiscKey) throws{
+    static func testAlbum(_ k:DiscKey) throws -> Editions {
         typealias Row=[String:Any]
         let songs:[Row]=[
             ["position":1,"title":"First"],
@@ -68,7 +68,37 @@ import Foundation
         payload["releases"]=[original,deluxe]
         let unverified=try parse()
         precondition(unverified==nil)
+        func options(_ rows:[Row]) throws -> Editions? {
+            payload["releases"]=rows
+            return Album.editions(try JSONSerialization.data(withJSONObject:payload),key:k)
+        }
+        let group=["id":UUID().uuidString,"title":"Sample"]
+        var main=edition("Sample",ids,front:true)
+        main["release-group"]=group
+        var alias=edition("Another name",ids,front:true)
+        alias["release-group"]=group
+        alias["barcode"]="000123"
+        let chosen=alias["id"] as! String
+        let result=try options([alias,main,alias])!
+        let reversed=try options([main,alias])!
+        precondition(result.options.count==2 && result.automatic?.title=="Sample")
+        precondition(result.automatic?.release==reversed.automatic?.release)
+        precondition(result.selected(chosen)?.details=="000123" && result.selected("absent")==nil)
+        precondition(result.valid(for:k))
+        for var conflict in [edition("Alternate",Array(ids.reversed())),edition("Alternate",[ids[0]]),
+                             edition("Alternate",ids,artist:"Someone else")] {
+            conflict["release-group"]=group
+            let manual=try options([alias,conflict])!
+            precondition(manual.automatic==nil && manual.options.count==2)
+            precondition(manual.selected(chosen)?.title=="Another name")
+        }
+        var wrongOrder=medium,invalid=alias
+        wrongOrder["tracks"]=Array(songs.reversed())
+        invalid["media"]=[wrongOrder]
+        let rejected=try options([invalid])
+        precondition(rejected==nil)
         print("album, guest credit, mismatched sectors, edition aliases, cover and conflict checks OK")
+        return result
     }
     static func testLyrics(_ root:URL) throws {
         let k=LyricKey(disc:"demo",track:4,title:"One",artist:"T feat. B",album:"Two",seconds:180)
@@ -164,7 +194,7 @@ import Foundation
         precondition(DiscKey(data,count:1)==nil)
         let k=DiscKey(data,count:2)!
         precondition(Album.parse(Data("{}".utf8),key:k)==nil)
-        try testAlbum(k)
+        let choices=try testAlbum(k)
         print("hardware",Hardware.read(),"output options",Output.list().count)
         let tracks=try cd.songs()
         precondition(tracks.map{$0.title} == ["前","后"])
@@ -181,6 +211,22 @@ import Foundation
         print(deck.message)
         precondition(deck.playing)
         wait{deck.hasNextScheduled}
+        let suite="TingDisc.test."+UUID().uuidString
+        defer{UserDefaults.standard.removePersistentDomain(forName:suite)}
+        deck.editionPreferences=UserDefaults(suiteName:suite)!
+        deck.editions=choices
+        let pinned=choices.options.first{$0.barcode=="000123"}!.release
+        deck.chooseRelease(pinned,discID:"old disc")
+        precondition(deck.pinnedRelease==nil)
+        deck.chooseRelease(pinned,discID:k.id)
+        precondition(deck.playing && deck.hasNextScheduled && deck.album?.title=="Another name")
+        deck.editionPreferences=UserDefaults(suiteName:suite)!
+        deck.pinnedRelease=nil
+        deck.lookupAlbum()
+        precondition(deck.pinnedRelease==pinned && deck.album?.release==pinned)
+        deck.chooseRelease(nil,discID:k.id)
+        precondition(deck.pinnedRelease==nil && deck.album?.title=="Sample" && deck.playing)
+        print("offline edition switch, playback continuity, remembered choice, reset and stale disc guard OK")
         deck.toggle();precondition(!deck.playing)
         deck.toggle();precondition(deck.playing)
         wait{deck.current == 1 && deck.playing}
@@ -191,7 +237,7 @@ import Foundation
         wait{deck.playing}
         disks=[]
         deck.refresh()
-        precondition(!deck.playing && deck.songs.isEmpty && deck.disc==nil)
+        precondition(!deck.playing && deck.songs.isEmpty && deck.disc==nil && deck.editions==nil)
         disks=[cd]
         deck.refresh()
         wait{deck.pendingResume}

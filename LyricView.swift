@@ -7,7 +7,7 @@ extension Deck {
         guard let chosen,let key else{return nil}
         let credit=album?.tracks.indices.contains(current)==true ? album?.tracks[current]:nil
         return LyricKey(disc:key.id,track:current+1,title:credit?.title ?? chosen.title,
-                        artist:credit?.artist ?? "",album:albumName,seconds:chosen.seconds)
+                        artist:credit?.artist ?? "",album:album?.groupTitle ?? albumName,seconds:chosen.seconds)
     }
     var lyricIndex:Int? {lyrics.sheet?.position(at:(dragging ?? progress)-lyrics.offset)}
     func jumpToLine(_ line:Line){
